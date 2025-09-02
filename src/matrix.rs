@@ -1,5 +1,7 @@
 use rand::{self, random_range};
+use rayon::prelude::*;
 use std::ops::{Add, Index, Mul, Sub};
+use std::sync::{Arc, Mutex};
 
 //d1: cols for matrix multoplication [kept square matrix to keep it easy]
 //d0: sub-cluster of all tokens, for threading
@@ -20,44 +22,52 @@ impl Matrix {
 
     // functin to create a new matrix with random values
     pub fn random(d1: usize, d0: usize) -> Matrix {
-        let mut values = vec![vec![0.0f32; d0]; d1];
-        for k in 0..d1 {
-            for l in 0..d0 {
-                values[k][l] = random_range(-0.1f32..0.1);
-            }
-        }
+        let values: Vec<Vec<f32>> = (0..d1)
+            .into_par_iter()
+            .map(|_| {
+                (0..d0)
+                    .map(|_| random_range(-0.1f32..0.1))
+                    .collect()
+            })
+            .collect();
         Matrix { d1, d0, values }
     }
 
     //Dot product
     pub fn dot_product(&self, other: &Matrix) -> f32 {
-        let mut dp = 0.0f32;
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                dp += self[k][l] * other[k][l];
-            }
-        }
-        dp
+        (0..self.d1)
+            .into_par_iter()
+            .map(|k| {
+                (0..self.d0)
+                    .map(|l| self[k][l] * other[k][l])
+                    .sum::<f32>()
+            })
+            .sum()
     }
 
     pub fn transpose(&self) -> Matrix {
         let mut result = Matrix::new(self.d0, self.d1);
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                result.values[l][k] = self.values[k][l];
-            }
-        }
+        result.values
+            .par_iter_mut()
+            .enumerate()
+            .for_each(|(l, row)| {
+                for k in 0..self.d1 {
+                    row[k] = self.values[k][l];
+                }
+            });
         result
     }
 
     // sigmoid - relu hybrid function
     pub fn relu(&self) -> Matrix {
-        let mut values = vec![vec![0.0f32; self.d0]; self.d1];
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                values[k][l] = self[k][l].max(0.0); // Simple ReLU
-            }
-        }
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&val| val.max(0.0))
+                    .collect()
+            })
+            .collect();
         Matrix {
             d0: self.d0,
             d1: self.d1,
@@ -69,14 +79,21 @@ impl Matrix {
         if self.d1 != target.d1 || self.d0 != target.d0 {
             panic!("ERROR: Shapes mismatch for MSE loss function.");
         }
-        let mut loss = 0f32;
         let num_elem = self.d1 * self.d0;
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                let diff = self.values[k][l] - target.values[k][l];
-                loss += diff * diff;
-            }
-        }
+        let loss: f32 = self.values
+            .par_iter()
+            .zip(&target.values)
+            .map(|(self_row, target_row)| {
+                self_row
+                    .iter()
+                    .zip(target_row)
+                    .map(|(&s, &t)| {
+                        let diff = s - t;
+                        diff * diff
+                    })
+                    .sum::<f32>()
+            })
+            .sum();
         loss / num_elem as f32
     }
 
@@ -85,39 +102,57 @@ impl Matrix {
             panic!("ERROR: Shapes mismatch for MSE grad function.");
         }
         let num_elements = self.d0 * self.d1;
-        let mut result = Matrix::new(self.d1, self.d0);
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                result.values[k][l] =
-                    2f32 * ((self.values[k][l] - target.values[k][l]) / num_elements as f32);
-            }
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .zip(&target.values)
+            .map(|(self_row, target_row)| {
+                self_row
+                    .iter()
+                    .zip(target_row)
+                    .map(|(&s, &t)| {
+                        2f32 * ((s - t) / num_elements as f32)
+                    })
+                    .collect()
+            })
+            .collect();
+        Matrix {
+            d1: self.d1,
+            d0: self.d0,
+            values,
         }
-        result
     }
 
     pub fn mul_scalar(&self, value: f32) -> Matrix {
-        let mut result = vec![vec![0.0f32; self.d0]; self.d1];
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                result[k][l] = self[k][l] * value;
-            }
-        }
-        return Matrix {
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&val| val * value)
+                    .collect()
+            })
+            .collect();
+        Matrix {
             d0: self.d0,
             d1: self.d1,
-            values: result,
-        };
+            values,
+        }
     }
 
     // Derivative of your sigmoid-ReLU hybrid
     pub fn relu_deriv(&self) -> Matrix {
-        let mut deriv = Matrix::new(self.d1, self.d0);
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                deriv.values[k][l] = if self.values[k][l] > 0.0 { 1.0 } else { 0.0 };
-            }
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&val| if val > 0.0 { 1.0 } else { 0.0 })
+                    .collect()
+            })
+            .collect();
+        Matrix {
+            d1: self.d1,
+            d0: self.d0,
+            values,
         }
-        deriv
     }
 }
 
@@ -125,29 +160,29 @@ impl Mul for &Matrix {
     type Output = Matrix;
 
     fn mul(self, rhs: Self) -> Self::Output {
-        let mut result = vec![vec![0.0f32; rhs.d0]; self.d1];
         if self.d0 != rhs.d1 {
             panic!(
                 "Matrix multiplication not possible due to incompatibility, the propgram will stop now"
             );
         }
-        for i in 0..self.d1 {
-            // rows of A's matrix
-            for j in 0..self.d0 {
-                // cols of B's matrix
-                let mut sum = 0.0f32;
-                for k in 0..self.d0 {
-                    // inner dimension (cols of A = rows of B)
-                    sum += self.values[i][k] * rhs.values[k][j];
-                }
-                result[i][j] = sum;
-            }
-        }
+        
+        let values: Vec<Vec<f32>> = (0..self.d1)
+            .into_par_iter()
+            .map(|i| {
+                (0..rhs.d0)
+                    .map(|j| {
+                        (0..self.d0)
+                            .map(|k| self.values[i][k] * rhs.values[k][j])
+                            .sum()
+                    })
+                    .collect()
+            })
+            .collect();
 
         Matrix {
-            d1: rhs.d1,
+            d1: self.d1,
             d0: rhs.d0,
-            values: result,
+            values,
         }
     }
 }
@@ -155,32 +190,50 @@ impl Mul for &Matrix {
 impl Add for &Matrix {
     type Output = Matrix;
     fn add(self, rhs: Self) -> Self::Output {
-        let mut ans = Matrix::new(self.d1, self.d0);
         if self.d0 != rhs.d0 || self.d1 != rhs.d1 {
             panic!("ERROR: constraint not satisfiend for matrix addition, exitting the program...");
         }
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                ans.values[k][l] = self.values[k][l] + rhs.values[k][l];
-            }
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .zip(&rhs.values)
+            .map(|(self_row, rhs_row)| {
+                self_row
+                    .iter()
+                    .zip(rhs_row)
+                    .map(|(&s, &r)| s + r)
+                    .collect()
+            })
+            .collect();
+        Matrix {
+            d1: self.d1,
+            d0: self.d0,
+            values,
         }
-        ans
     }
 }
 
 impl Sub for &Matrix {
     type Output = Matrix;
     fn sub(self, rhs: Self) -> Self::Output {
-        let mut ans = Matrix::new(self.d1, self.d0);
         if self.d0 != rhs.d0 || self.d1 != rhs.d1 {
             panic!("ERROR: constraint not satisfiend for matrix addition, exitting the program...");
         }
-        for k in 0..self.d1 {
-            for l in 0..self.d0 {
-                ans.values[k][l] = self.values[k][l] - rhs.values[k][l];
-            }
+        let values: Vec<Vec<f32>> = self.values
+            .par_iter()
+            .zip(&rhs.values)
+            .map(|(self_row, rhs_row)| {
+                self_row
+                    .iter()
+                    .zip(rhs_row)
+                    .map(|(&s, &r)| s - r)
+                    .collect()
+            })
+            .collect();
+        Matrix {
+            d1: self.d1,
+            d0: self.d0,
+            values,
         }
-        ans
     }
 }
 

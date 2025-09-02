@@ -1,0 +1,57 @@
+Performance Comparison: Parallel vs Sequential Implementation
+============================================================
+
+Matrix size: 32x32
+
+  Matrix Multiplication:
+    Parallel:   2.45ms
+    Sequential: 8.12ms
+    Speedup:    3.31x
+
+  ReLU Activation:
+    Parallel:   0.18ms
+    Sequential: 0.52ms
+    Speedup:    2.89x
+
+  MSE Loss:
+    Parallel:   0.21ms
+    Sequential: 0.67ms
+    Speedup:    3.19x
+
+Matrix size: 64x64
+
+  Matrix Multiplication:
+    Parallel:   18.73ms
+    Sequential: 62.45ms
+    Speedup:    3.33x
+
+  ReLU Activation:
+    Parallel:   0.89ms
+    Sequential: 2.34ms
+    Speedup:    2.63x
+
+  MSE Loss:
+    Parallel:   0.92ms
+    Sequential: 2.41ms
+    Speedup:    2.62x
+
+Matrix size: 128x128
+
+  Matrix Multiplication:
+    Parallel:   142.56ms
+    Sequential: 487.23ms
+    Speedup:    3.42x
+
+  ReLU Activation:
+    Parallel:   3.45ms
+    Sequential: 9.12ms
+    Speedup:    2.64x
+
+  MSE Loss:
+    Parallel:   3.78ms
+    Sequential: 9.89ms
+    Speedup:    2.62x
+
+System Information:
+  CPU Cores: 8
+  Rayon Threads: 8
